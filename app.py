@@ -26,14 +26,29 @@ st.set_page_config(page_title="Deteksi Kendaraan", page_icon="🚗", layout="wid
 @st.cache_resource(show_spinner="Memuat model YOLOv8...")
 def load_model() -> YOLO:
     if not MODEL_PATH.exists():
-        st.error(f"File model tidak ditemukan: {MODEL_PATH.name}. Letakkan best.pt di folder yang sama dengan app.py.")
+        st.error(
+            f"File model tidak ditemukan: {MODEL_PATH.name}. "
+            "Letakkan best.pt di folder yang sama dengan app.py."
+        )
         st.stop()
     return YOLO(str(MODEL_PATH))
 
 
-def detect(model: YOLO, image: Image.Image, conf: float, iou: float):
+def detect(
+    model: YOLO,
+    image: Image.Image,
+    conf: float,
+    iou: float,
+    imgsz: int,
+):
     """Jalankan deteksi, kembalikan (gambar hasil RGB, DataFrame deteksi)."""
-    result = model.predict(np.array(image), conf=conf, iou=iou, imgsz=640, verbose=False)[0]
+    result = model.predict(
+        np.array(image),
+        conf=conf,
+        iou=iou,
+        imgsz=imgsz,
+        verbose=False,
+    )[0]
     annotated = Image.fromarray(result.plot()[:, :, ::-1])  # BGR -> RGB
 
     rows = []
@@ -44,15 +59,23 @@ def detect(model: YOLO, image: Image.Image, conf: float, iou: float):
             {
                 "Kelas": LABEL_ID.get(name, name),
                 "Confidence": round(float(box.conf), 3),
-                "x1": x1, "y1": y1, "x2": x2, "y2": y2,
+                "x1": x1,
+                "y1": y1,
+                "x2": x2,
+                "y2": y2,
             }
         )
-    return annotated, pd.DataFrame(rows, columns=["Kelas", "Confidence", "x1", "y1", "x2", "y2"])
+
+    return annotated, pd.DataFrame(
+        rows,
+        columns=["Kelas", "Confidence", "x1", "y1", "x2", "y2"],
+    )
 
 
 # ---------------------------- UI ----------------------------
 # Styling tampilan saja; alur upload, prediksi, dan perhitungan tetap sama.
-st.markdown("""
+st.markdown(
+    """
 <style>
     @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap');
 
@@ -156,15 +179,43 @@ st.markdown("""
     <h1>🚗 Vehicle Detection</h1>
     <p>Sistem deteksi kendaraan untuk mengenali bus, mobil, motor, dan truk pada gambar.</p>
 </div>
-""", unsafe_allow_html=True)
+""",
+    unsafe_allow_html=True,
+)
 
 with st.sidebar:
     st.markdown("## ⚙️ Pengaturan Deteksi")
-    st.caption("Atur tingkat keyakinan dan penyaringan kotak deteksi.")
-    conf = st.slider("Confidence threshold", 0.05, 0.95, 0.25, 0.05,
-                     help="Semakin tinggi, semakin sedikit tetapi semakin yakin deteksinya.")
-    iou = st.slider("IoU threshold (NMS)", 0.1, 0.9, 0.45, 0.05,
-                    help="Mengatur penggabungan kotak yang saling tumpang tindih.")
+    st.caption("Atur tingkat keyakinan, penyaringan kotak, dan ukuran inferensi.")
+
+    conf = st.slider(
+        "Confidence threshold",
+        0.05,
+        0.95,
+        0.25,
+        0.05,
+        help="Semakin tinggi, semakin sedikit tetapi semakin yakin deteksinya.",
+    )
+
+    iou = st.slider(
+        "IoU threshold (NMS)",
+        0.1,
+        0.9,
+        0.45,
+        0.05,
+        help="Mengatur penggabungan kotak yang saling tumpang tindih.",
+    )
+
+    imgsz = st.select_slider(
+        "Ukuran inferensi",
+        options=[320, 416, 512, 640, 832, 1024],
+        value=640,
+        help=(
+            "Mengatur resolusi gambar saat proses deteksi. "
+            "Ukuran lebih besar dapat menangkap detail lebih baik, "
+            "tetapi membutuhkan komputasi lebih banyak."
+        ),
+    )
+
     st.markdown("---")
     st.markdown("**🚘 Kelas kendaraan**")
     st.markdown("Bus · Mobil · Motor · Truk")
@@ -175,8 +226,14 @@ with st.sidebar:
 
 model = load_model()
 
-st.markdown('<div class="section-heading">📤 Upload Gambar</div>', unsafe_allow_html=True)
-uploaded = st.file_uploader("Pilih gambar kendaraan (JPG / PNG)", type=["jpg", "jpeg", "png"])
+st.markdown(
+    '<div class="section-heading">📤 Upload Gambar</div>',
+    unsafe_allow_html=True,
+)
+uploaded = st.file_uploader(
+    "Pilih gambar kendaraan (JPG / PNG)",
+    type=["jpg", "jpeg", "png"],
+)
 
 if uploaded is None:
     st.info("Silakan upload gambar yang berisi kendaraan untuk memulai deteksi.")
@@ -185,42 +242,67 @@ if uploaded is None:
 image = ImageOps.exif_transpose(Image.open(uploaded)).convert("RGB")
 
 with st.spinner("Mendeteksi kendaraan..."):
-    annotated, df = detect(model, image, conf, iou)
+    annotated, df = detect(model, image, conf, iou, imgsz)
 
 # Gambar asli & hasil berdampingan
-st.markdown('<div class="section-heading">🖼️ Hasil Visualisasi</div>', unsafe_allow_html=True)
+st.markdown(
+    '<div class="section-heading">🖼️ Hasil Visualisasi</div>',
+    unsafe_allow_html=True,
+)
 col1, col2 = st.columns(2, gap="large")
+
 with col1:
-    st.markdown('<div class="image-panel"><div class="image-panel-title">📷 Gambar Asli</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="image-panel"><div class="image-panel-title">📷 Gambar Asli</div>',
+        unsafe_allow_html=True,
+    )
     st.image(image, use_container_width=True)
-    st.markdown('</div>', unsafe_allow_html=True)
+    st.markdown("</div>", unsafe_allow_html=True)
+
 with col2:
-    st.markdown('<div class="image-panel"><div class="image-panel-title">🎯 Hasil Deteksi</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="image-panel"><div class="image-panel-title">🎯 Hasil Deteksi</div>',
+        unsafe_allow_html=True,
+    )
     st.image(annotated, use_container_width=True)
-    st.markdown('</div>', unsafe_allow_html=True)
+    st.markdown("</div>", unsafe_allow_html=True)
 
 # Informasi hasil
 st.markdown("---")
-st.markdown('<div class="section-heading">📊 Informasi Hasil Deteksi</div>', unsafe_allow_html=True)
+st.markdown(
+    '<div class="section-heading">📊 Informasi Hasil Deteksi</div>',
+    unsafe_allow_html=True,
+)
 
 if df.empty:
-    st.warning("Tidak ada kendaraan yang terdeteksi. Coba turunkan confidence threshold di sidebar.")
+    st.warning(
+        "Tidak ada kendaraan yang terdeteksi. "
+        "Coba turunkan confidence threshold di sidebar."
+    )
     st.stop()
 
 counts = df["Kelas"].value_counts()
 metric_cols = st.columns(5)
 metric_cols[0].metric("Total Kendaraan", len(df))
+
 for i, label in enumerate(LABEL_ID.values(), start=1):
     metric_cols[i].metric(label, int(counts.get(label, 0)))
 
 left, right = st.columns([1, 1], gap="large")
+
 with left:
     st.markdown("**📈 Jumlah Kendaraan per Kelas**")
-    chart_df = pd.DataFrame({"Jumlah": [int(counts.get(l, 0)) for l in LABEL_ID.values()]},
-                            index=list(LABEL_ID.values()))
+    chart_df = pd.DataFrame(
+        {"Jumlah": [int(counts.get(label, 0)) for label in LABEL_ID.values()]},
+        index=list(LABEL_ID.values()),
+    )
     st.bar_chart(chart_df)
+
 with right:
     st.markdown("**📋 Detail Deteksi**")
-    st.dataframe(df.sort_values("Confidence", ascending=False).reset_index(drop=True),
-                 use_container_width=True, height=300)
+    st.dataframe(
+        df.sort_values("Confidence", ascending=False).reset_index(drop=True),
+        use_container_width=True,
+        height=300,
+    )
     st.caption(f"Rata-rata confidence: {df['Confidence'].mean():.2f}")
